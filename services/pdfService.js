@@ -10,174 +10,193 @@ const FONTS = {
     REGULAR: 'Helvetica'
 };
 const COLORS = {
-    PRIMARY: '#2c3e50',    // Dark Blue-Grey (Professional)
+    PRIMARY: '#2c3e50',    // Dark Blue
     SECONDARY: '#7f8c8d',  // Grey for labels
-    ACCENT: '#34495e',     // Divider lines
-    TABLE_HEADER: '#f8f9fa', // Light grey background for headers
-    TEXT: '#000000'
+    ACCENT: '#ecf0f1',     // Light grey background
+    TEXT: '#000000',
+    BORDER: '#bdc3c7'
 };
 
 // --- HELPER FUNCTIONS ---
 
 function generateHeader(doc, invoiceNo) {
-    // Company Title / Logo Area
+    // 1. Company Title (Left Side)
     doc
         .fillColor(COLORS.PRIMARY)
-        .fontSize(24)
+        .fontSize(22)
         .font(FONTS.BOLD)
-        .text('TAX INVOICE', 50, 45, { align: 'left' }) // Left Aligned Title
-        .fontSize(10)
+        .text('TAX INVOICE', 50, 45, { align: 'left' })
+        .fontSize(9)
         .font(FONTS.REGULAR)
         .fillColor(COLORS.SECONDARY)
-        .text('Original for Recipient', 50, 75, { align: 'left' });
+        .text('Original for Recipient', 50, 72, { align: 'left' });
 
-    // Invoice Meta (Right Side)
-    doc
-        .fillColor(COLORS.TEXT)
-        .fontSize(10)
-        .font(FONTS.BOLD)
-        .text('INVOICE NO:', 350, 45, { align: 'right' })
-        .font(FONTS.REGULAR)
-        .text(invoiceNo, 440, 45, { align: 'right' }) // Value aligned
-        
-        .font(FONTS.BOLD)
-        .text('DATE:', 350, 60, { align: 'right' })
-        .font(FONTS.REGULAR)
-        .text(new Date().toLocaleDateString('en-IN'), 440, 60, { align: 'right' }); // Indian Date Format
+    // 2. Invoice Meta Data (Right Side - Fixed Alignment)
+    // We use defined widths to prevent overlap
+    
+    const labelX = 350;
+    const valueX = 440;
+    const labelWidth = 80;
+    const valueWidth = 100;
+
+    // Row 1: Invoice No
+    doc.font(FONTS.BOLD).fontSize(9).fillColor(COLORS.SECONDARY)
+       .text('INVOICE NO:', labelX, 48, { width: labelWidth, align: 'right' });
+    
+    doc.font(FONTS.BOLD).fontSize(10).fillColor(COLORS.TEXT)
+       .text(invoiceNo, valueX, 48, { width: valueWidth, align: 'right' });
+
+    // Row 2: Date
+    doc.font(FONTS.BOLD).fontSize(9).fillColor(COLORS.SECONDARY)
+       .text('DATE:', labelX, 65, { width: labelWidth, align: 'right' });
+
+    doc.font(FONTS.REGULAR).fontSize(10).fillColor(COLORS.TEXT)
+       .text(new Date().toLocaleDateString('en-IN'), valueX, 65, { width: valueWidth, align: 'right' });
 
     doc.moveDown();
 }
 
 function generateCustomerInformation(doc, sellerName, gstin) {
-    const customerInfoTop = 110;
+    const customerInfoTop = 100;
 
-    // Gray Box for Seller Info
+    // Seller Box (Rounded & Light Background)
     doc
-        .roundedRect(50, customerInfoTop - 10, 500, 65, 5) // x, y, w, h, radius
-        .fillOpacity(0.05)
-        .fill(COLORS.PRIMARY)
-        .fillOpacity(1);
+        .roundedRect(50, customerInfoTop, 500, 75, 4)
+        .fill(COLORS.ACCENT);
 
     doc
         .fillColor(COLORS.PRIMARY)
-        .fontSize(14)
-        .font(FONTS.BOLD)
-        .text('Sold By:', 65, customerInfoTop + 5)
         .fontSize(10)
         .font(FONTS.BOLD)
-        .fillColor(COLORS.TEXT)
-        .text(sellerName, 65, customerInfoTop + 25)
-        .font(FONTS.REGULAR)
-        .text(`GSTIN: ${gstin}`, 65, customerInfoTop + 40);
+        .text('SOLD BY (SELLER DETAILS)', 65, customerInfoTop + 15);
 
-    doc.moveDown();
+    doc
+        .fillColor(COLORS.TEXT)
+        .fontSize(12)
+        .font(FONTS.BOLD)
+        .text(sellerName, 65, customerInfoTop + 30)
+        .fontSize(10)
+        .font(FONTS.REGULAR)
+        .text(`GSTIN: ${gstin}`, 65, customerInfoTop + 50);
 }
 
 function generateInvoiceTable(doc, orderItems) {
-    let i;
     const invoiceTableTop = 200;
 
-    // Table Header Background
+    // Table Header Bar
     doc
         .rect(50, invoiceTableTop, 500, 25)
-        .fill(COLORS.TABLE_HEADER);
+        .fill(COLORS.PRIMARY); // Dark Header Background
 
-    doc.fillColor(COLORS.PRIMARY);
-    generateTableRow(
-        doc,
-        invoiceTableTop + 7, // Vertical center align
-        "ITEM DESCRIPTION",
-        "QTY",
-        "UNIT PRICE",
-        "TOTAL"
-    );
+    // Table Header Text (White)
+    doc.fillColor('#FFFFFF').fontSize(9).font(FONTS.BOLD);
+    generateTableRow(doc, invoiceTableTop + 7, "ITEM DESCRIPTION", "QTY", "PRICE", "TOTAL");
     
-    // Header Line
-    generateHr(doc, invoiceTableTop + 25);
-    doc.font(FONTS.REGULAR).fillColor(COLORS.TEXT);
+    // Reset Font for Items
+    doc.fillColor(COLORS.TEXT).fontSize(9).font(FONTS.REGULAR);
 
     let subtotal = 0;
     let position = 0;
 
-    for (i = 0; i < orderItems.length; i++) {
+    for (let i = 0; i < orderItems.length; i++) {
         const item = orderItems[i];
         
-        // Smart Data Extraction
+        // Data Safety
         const itemName = item['Lineitem name'] || item['Name'] || item['Product'] || "Item";
         const quantity = parseInt(item['Lineitem quantity'] || item['Qty'] || item['Quantity'] || 1);
         const price = parseFloat(item['Lineitem price'] || item['Price'] || item['Unit Price'] || 0);
         const total = quantity * price;
 
         subtotal += total;
-        position = invoiceTableTop + (i + 1) * 35; // More spacing (35px row height)
+        position = invoiceTableTop + 25 + ((i + 1) * 30);
+
+        // Zebra Striping (Alternate Row Color)
+        if (i % 2 === 0) {
+            doc.rect(50, position - 5, 500, 30).fill(COLORS.ACCENT);
+            doc.fillColor(COLORS.TEXT); // Reset fill color after background
+        }
 
         generateTableRow(
             doc,
-            position,
-            itemName.substring(0, 45), // Limit length
+            position + 5, // Vertical adjustment
+            itemName.substring(0, 50),
             quantity,
             price.toFixed(2),
             total.toFixed(2)
         );
-
-        // Light separator line
+        
+        // Bottom Line for row
         generateHr(doc, position + 25);
     }
 
-    // --- TOTALS SECTION ---
-    const subtotalPosition = position + 40;
-    
-    // Tax Logic
-    const gstRate = 0.18;
-    const gstAmount = subtotal * gstRate;
-    const grandTotal = subtotal + gstAmount;
+    // --- SUMMARY SECTION ---
+    const summaryTop = position + 40;
 
-    // Right-aligned totals box
+    // Summary Box (Right Side)
     doc.font(FONTS.BOLD);
     
-    generateTableRow(doc, subtotalPosition, "", "", "Subtotal:", subtotal.toFixed(2));
-    generateTableRow(doc, subtotalPosition + 20, "", "", "GST (18%):", gstAmount.toFixed(2));
+    // Subtotal
+    generateTableRow(doc, summaryTop, "", "", "Subtotal:", subtotal.toFixed(2));
     
-    // Grand Total Highlight
+    // GST
+    const gstAmount = subtotal * 0.18;
+    generateTableRow(doc, summaryTop + 20, "", "", "GST (18%):", gstAmount.toFixed(2));
+    
+    // Grand Total (Big Highlight)
+    const grandTotal = subtotal + gstAmount;
+    
     doc
-        .rect(350, subtotalPosition + 40, 200, 30)
-        .fillOpacity(0.1)
-        .fill(COLORS.PRIMARY)
-        .fillOpacity(1); // Reset opacity
+        .rect(350, summaryTop + 45, 200, 35) // Box
+        .fill(COLORS.PRIMARY);
+    
+    doc
+        .fillColor('#FFFFFF')
+        .fontSize(11)
+        .text("GRAND TOTAL", 360, summaryTop + 57, { width: 90, align: 'left' })
+        .text(grandTotal.toFixed(2), 450, summaryTop + 57, { width: 90, align: 'right' });
+
+
+    // --- FOOTER & SIGNATURE ---
+    const footerTop = summaryTop + 100;
+
+    doc.fillColor(COLORS.TEXT).fontSize(9).font(FONTS.REGULAR);
+    
+    // Terms / Note
+    doc.text("Thank you for your business.", 50, footerTop);
+    
+    // Authorized Signatory Area
+    doc
+        .text("Authorized Signatory", 350, footerTop - 40, { align: 'right', width: 190 })
+        .strokeColor(COLORS.SECONDARY)
+        .lineWidth(1)
+        .moveTo(350, footerTop - 10) // Signature Line
+        .lineTo(550, footerTop - 10)
+        .stroke();
 
     doc
-        .fillColor(COLORS.PRIMARY)
-        .fontSize(12)
-        .text("GRAND TOTAL:", 360, subtotalPosition + 48, { width: 100, align: 'left' })
-        .text(grandTotal.toFixed(2), 0, subtotalPosition + 48, { align: 'right' }); // 0 means use right margin
-
-    // Footer
-    doc
-        .fontSize(10)
-        .font(FONTS.REGULAR)
+        .fontSize(8)
         .fillColor(COLORS.SECONDARY)
-        .text("Thank you for your business.", 50, subtotalPosition + 100, { align: 'center', width: 500 });
+        .text("This is a computer generated invoice.", 50, footerTop + 20, { align: 'center', width: 500 });
 }
 
 function generateTableRow(doc, y, item, qty, price, total) {
     doc
-        .fontSize(10)
-        .text(item, 60, y, { width: 230 }) // Description wider
+        .text(item, 60, y, { width: 230, align: 'left' })
         .text(qty, 300, y, { width: 50, align: 'center' })
-        .text(price, 370, y, { width: 70, align: 'right' })
-        .text(total, 0, y, { align: 'right' }); // Auto-align to right margin
+        .text(price, 360, y, { width: 80, align: 'right' })
+        .text(total, 450, y, { width: 90, align: 'right' }); // Fixed alignment
 }
 
 function generateHr(doc, y) {
     doc
-        .strokeColor('#e0e0e0') // Very light grey
-        .lineWidth(1)
+        .strokeColor(COLORS.BORDER)
+        .lineWidth(0.5)
         .moveTo(50, y)
         .lineTo(550, y)
         .stroke();
 }
 
-// --- MAIN EXPORT FUNCTION ---
+// --- MAIN EXPORT ---
 
 exports.generateInvoicesArchive = (orders, sellerName, gstin) => {
     return new Promise((resolve, reject) => {
@@ -205,7 +224,6 @@ exports.generateInvoicesArchive = (orders, sellerName, gstin) => {
             archive.pipe(output);
 
             for (const [orderId, items] of Object.entries(orders)) {
-                // Professional Margins
                 const doc = new PDFDocument({ margin: 50, size: 'A4' }); 
                 
                 let buffers = [];
@@ -215,11 +233,10 @@ exports.generateInvoicesArchive = (orders, sellerName, gstin) => {
                     archive.append(pdfData, { name: `Invoice-${orderId}.pdf` });
                 });
 
-                // --- BUILD PDF ---
+                // Build Layout
                 generateHeader(doc, orderId);
                 generateCustomerInformation(doc, sellerName, gstin);
                 generateInvoiceTable(doc, items);
-                // ----------------
 
                 doc.end();
             }

@@ -32,8 +32,6 @@ function generateHeader(doc, invoiceNo) {
         .text('Original for Recipient', 50, 72, { align: 'left' });
 
     // 2. Invoice Meta Data (Right Side - Fixed Alignment)
-    // We use defined widths to prevent overlap
-    
     const labelX = 350;
     const valueX = 440;
     const labelWidth = 80;
@@ -86,7 +84,7 @@ function generateInvoiceTable(doc, orderItems) {
     // Table Header Bar
     doc
         .rect(50, invoiceTableTop, 500, 25)
-        .fill(COLORS.PRIMARY); // Dark Header Background
+        .fill(COLORS.PRIMARY);
 
     // Table Header Text (White)
     doc.fillColor('#FFFFFF').fontSize(9).font(FONTS.BOLD);
@@ -101,7 +99,6 @@ function generateInvoiceTable(doc, orderItems) {
     for (let i = 0; i < orderItems.length; i++) {
         const item = orderItems[i];
         
-        // Data Safety
         const itemName = item['Lineitem name'] || item['Name'] || item['Product'] || "Item";
         const quantity = parseInt(item['Lineitem quantity'] || item['Qty'] || item['Quantity'] || 1);
         const price = parseFloat(item['Lineitem price'] || item['Price'] || item['Unit Price'] || 0);
@@ -110,43 +107,39 @@ function generateInvoiceTable(doc, orderItems) {
         subtotal += total;
         position = invoiceTableTop + 25 + ((i + 1) * 30);
 
-        // Zebra Striping (Alternate Row Color)
+        // Zebra Striping
         if (i % 2 === 0) {
             doc.rect(50, position - 5, 500, 30).fill(COLORS.ACCENT);
-            doc.fillColor(COLORS.TEXT); // Reset fill color after background
+            doc.fillColor(COLORS.TEXT);
         }
 
         generateTableRow(
             doc,
-            position + 5, // Vertical adjustment
+            position + 5,
             itemName.substring(0, 50),
             quantity,
             price.toFixed(2),
             total.toFixed(2)
         );
         
-        // Bottom Line for row
         generateHr(doc, position + 25);
     }
 
     // --- SUMMARY SECTION ---
     const summaryTop = position + 40;
 
-    // Summary Box (Right Side)
+    // Subtotal & GST
     doc.font(FONTS.BOLD);
-    
-    // Subtotal
     generateTableRow(doc, summaryTop, "", "", "Subtotal:", subtotal.toFixed(2));
     
-    // GST
     const gstAmount = subtotal * 0.18;
     generateTableRow(doc, summaryTop + 20, "", "", "GST (18%):", gstAmount.toFixed(2));
     
-    // Grand Total (Big Highlight)
+    // Grand Total Box
     const grandTotal = subtotal + gstAmount;
     
     doc
-        .rect(350, summaryTop + 45, 200, 35) // Box
+        .rect(350, summaryTop + 45, 200, 35) // Ends at summaryTop + 80
         .fill(COLORS.PRIMARY);
     
     doc
@@ -156,20 +149,21 @@ function generateInvoiceTable(doc, orderItems) {
         .text(grandTotal.toFixed(2), 450, summaryTop + 57, { width: 90, align: 'right' });
 
 
-    // --- FOOTER & SIGNATURE ---
-    const footerTop = summaryTop + 100;
+    // --- FOOTER & SIGNATURE (FIXED OVERLAP) ---
+    // Increased gap from 100 to 150 to clear the Grand Total box
+    const footerTop = summaryTop + 150; 
 
     doc.fillColor(COLORS.TEXT).fontSize(9).font(FONTS.REGULAR);
     
     // Terms / Note
     doc.text("Thank you for your business.", 50, footerTop);
     
-    // Authorized Signatory Area
+    // Authorized Signatory Area (Now safely below Grand Total)
     doc
-        .text("Authorized Signatory", 350, footerTop - 40, { align: 'right', width: 190 })
+        .text("Authorized Signatory", 350, footerTop - 40, { align: 'right', width: 190 }) // Starts at summaryTop + 110
         .strokeColor(COLORS.SECONDARY)
         .lineWidth(1)
-        .moveTo(350, footerTop - 10) // Signature Line
+        .moveTo(350, footerTop - 10)
         .lineTo(550, footerTop - 10)
         .stroke();
 
@@ -184,7 +178,7 @@ function generateTableRow(doc, y, item, qty, price, total) {
         .text(item, 60, y, { width: 230, align: 'left' })
         .text(qty, 300, y, { width: 50, align: 'center' })
         .text(price, 360, y, { width: 80, align: 'right' })
-        .text(total, 450, y, { width: 90, align: 'right' }); // Fixed alignment
+        .text(total, 450, y, { width: 90, align: 'right' });
 }
 
 function generateHr(doc, y) {

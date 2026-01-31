@@ -72,10 +72,15 @@ function generateCustomerInformation(doc, sellerName, gstin) {
         .fillColor(COLORS.TEXT)
         .fontSize(12)
         .font(FONTS.BOLD)
-        .text(sellerName, 65, customerInfoTop + 30)
-        .fontSize(10)
-        .font(FONTS.REGULAR)
-        .text(`GSTIN: ${gstin}`, 65, customerInfoTop + 50);
+        .text(sellerName, 65, customerInfoTop + 30);
+    
+    // --- FIX: Only show GSTIN if provided (Optional Logic) ---
+    if (gstin && gstin.trim() !== "") {
+        doc
+            .fontSize(10)
+            .font(FONTS.REGULAR)
+            .text(`GSTIN: ${gstin}`, 65, customerInfoTop + 50);
+    }
 }
 
 function generateInvoiceTable(doc, orderItems) {
@@ -95,6 +100,13 @@ function generateInvoiceTable(doc, orderItems) {
 
     let subtotal = 0;
     let position = 0;
+
+    // --- FIX: Check for Shipping in the first item (Shopify repeats shipping in every row) ---
+    let shippingCost = 0;
+    if (orderItems.length > 0) {
+        // Check common Shopify CSV headers for shipping
+        shippingCost = parseFloat(orderItems[0]['Shipping'] || orderItems[0]['Shipping Charge'] || 0);
+    }
 
     for (let i = 0; i < orderItems.length; i++) {
         const item = orderItems[i];
@@ -128,39 +140,50 @@ function generateInvoiceTable(doc, orderItems) {
     // --- SUMMARY SECTION ---
     const summaryTop = position + 40;
 
-    // Subtotal & GST
+    // 1. Subtotal
     doc.font(FONTS.BOLD);
     generateTableRow(doc, summaryTop, "", "", "Subtotal:", subtotal.toFixed(2));
     
+    // 2. GST Calculation
     const gstAmount = subtotal * 0.18;
     generateTableRow(doc, summaryTop + 20, "", "", "GST (18%):", gstAmount.toFixed(2));
     
-    // Grand Total Box
-    const grandTotal = subtotal + gstAmount;
+    // 3. --- FIX: Add Shipping Row Logic ---
+    let grandTotalY = summaryTop + 45; // Default start position for Grand Total
     
+    if (shippingCost > 0) {
+        // Agar shipping hai, to use GST ke niche dikhao
+        generateTableRow(doc, summaryTop + 40, "", "", "Shipping:", shippingCost.toFixed(2));
+        grandTotalY = summaryTop + 65; // Grand Total ko thoda niche khiskao
+    }
+
+    // 4. --- FIX: Grand Total Calculation (Subtotal + GST + Shipping) ---
+    const grandTotal = subtotal + gstAmount + shippingCost;
+    
+    // Grand Total Box
     doc
-        .rect(350, summaryTop + 45, 200, 35) // Ends at summaryTop + 80
+        .rect(350, grandTotalY, 200, 35) 
         .fill(COLORS.PRIMARY);
     
     doc
         .fillColor('#FFFFFF')
         .fontSize(11)
-        .text("GRAND TOTAL", 360, summaryTop + 57, { width: 90, align: 'left' })
-        .text(grandTotal.toFixed(2), 450, summaryTop + 57, { width: 90, align: 'right' });
+        .text("GRAND TOTAL", 360, grandTotalY + 12, { width: 90, align: 'left' })
+        .text(grandTotal.toFixed(2), 450, grandTotalY + 12, { width: 90, align: 'right' });
 
 
-    // --- FOOTER & SIGNATURE (FIXED OVERLAP) ---
-    // Increased gap from 100 to 150 to clear the Grand Total box
-    const footerTop = summaryTop + 150; 
+    // --- FOOTER & SIGNATURE ---
+    // Push footer further down dynamically so it doesn't overlap
+    const footerTop = grandTotalY + 80; 
 
     doc.fillColor(COLORS.TEXT).fontSize(9).font(FONTS.REGULAR);
     
     // Terms / Note
     doc.text("Thank you for your business.", 50, footerTop);
     
-    // Authorized Signatory Area (Now safely below Grand Total)
+    // Authorized Signatory Area
     doc
-        .text("Authorized Signatory", 350, footerTop - 40, { align: 'right', width: 190 }) // Starts at summaryTop + 110
+        .text("Authorized Signatory", 350, footerTop - 40, { align: 'right', width: 190 })
         .strokeColor(COLORS.SECONDARY)
         .lineWidth(1)
         .moveTo(350, footerTop - 10)
@@ -170,77 +193,4 @@ function generateInvoiceTable(doc, orderItems) {
     doc
         .fontSize(8)
         .fillColor(COLORS.SECONDARY)
-        .text("This is a computer generated invoice.", 50, footerTop + 20, { align: 'center', width: 500 });
-}
-
-function generateTableRow(doc, y, item, qty, price, total) {
-    doc
-        .text(item, 60, y, { width: 230, align: 'left' })
-        .text(qty, 300, y, { width: 50, align: 'center' })
-        .text(price, 360, y, { width: 80, align: 'right' })
-        .text(total, 450, y, { width: 90, align: 'right' });
-}
-
-function generateHr(doc, y) {
-    doc
-        .strokeColor(COLORS.BORDER)
-        .lineWidth(0.5)
-        .moveTo(50, y)
-        .lineTo(550, y)
-        .stroke();
-}
-
-// --- MAIN EXPORT ---
-
-exports.generateInvoicesArchive = (orders, sellerName, gstin) => {
-    return new Promise((resolve, reject) => {
-        try {
-            const tempDir = process.env.NODE_ENV === 'production' ? '/tmp' : __dirname;
-            if (!fs.existsSync(tempDir) && tempDir !== '/tmp') {
-                fs.mkdirSync(tempDir);
-            }
-
-            const zipFileName = `invoices-${Date.now()}.zip`;
-            const zipPath = path.join(tempDir, zipFileName);
-            
-            const output = fs.createWriteStream(zipPath);
-            const archive = archiver('zip', { zlib: { level: 9 } });
-
-            output.on('close', function() {
-                console.log(archive.pointer() + ' total bytes');
-                resolve(zipPath);
-            });
-
-            archive.on('error', function(err) {
-                reject(err);
-            });
-
-            archive.pipe(output);
-
-            for (const [orderId, items] of Object.entries(orders)) {
-                const doc = new PDFDocument({ margin: 50, size: 'A4' }); 
-                
-                let buffers = [];
-                doc.on('data', buffers.push.bind(buffers));
-                doc.on('end', () => {
-                    let pdfData = Buffer.concat(buffers);
-                    archive.append(pdfData, { name: `Invoice-${orderId}.pdf` });
-                });
-
-                // Build Layout
-                generateHeader(doc, orderId);
-                generateCustomerInformation(doc, sellerName, gstin);
-                generateInvoiceTable(doc, items);
-
-                doc.end();
-            }
-
-            setTimeout(() => {
-                archive.finalize();
-            }, 1000); 
-
-        } catch (error) {
-            reject(error);
-        }
-    });
-};
+        .text("This is a computer generated invoice.", 50, footerTop

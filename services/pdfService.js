@@ -20,7 +20,7 @@ const COLORS = {
 // --- HELPER FUNCTIONS ---
 
 function generateHeader(doc, invoiceNo) {
-    // 1. Company Title (Left Side)
+    // 1. Company Title
     doc
         .fillColor(COLORS.PRIMARY)
         .fontSize(22)
@@ -31,7 +31,7 @@ function generateHeader(doc, invoiceNo) {
         .fillColor(COLORS.SECONDARY)
         .text('Original for Recipient', 50, 72, { align: 'left' });
 
-    // 2. Invoice Meta Data (Right Side - Fixed Alignment)
+    // 2. Invoice Meta Data
     const labelX = 350;
     const valueX = 440;
     const labelWidth = 80;
@@ -57,7 +57,7 @@ function generateHeader(doc, invoiceNo) {
 function generateCustomerInformation(doc, sellerName, gstin) {
     const customerInfoTop = 100;
 
-    // Seller Box (Rounded & Light Background)
+    // Seller Box
     doc
         .roundedRect(50, customerInfoTop, 500, 75, 4)
         .fill(COLORS.ACCENT);
@@ -74,8 +74,8 @@ function generateCustomerInformation(doc, sellerName, gstin) {
         .font(FONTS.BOLD)
         .text(sellerName, 65, customerInfoTop + 30);
     
-    // --- FIX: Only show GSTIN if provided (Optional Logic) ---
-    if (gstin && gstin.trim() !== "") {
+    // Condition: GSTIN tabhi dikhaye agar user ne dala ho
+    if (gstin && gstin.toString().trim() !== "") {
         doc
             .fontSize(10)
             .font(FONTS.REGULAR)
@@ -86,26 +86,27 @@ function generateCustomerInformation(doc, sellerName, gstin) {
 function generateInvoiceTable(doc, orderItems) {
     const invoiceTableTop = 200;
 
-    // Table Header Bar
+    // Table Header
     doc
         .rect(50, invoiceTableTop, 500, 25)
         .fill(COLORS.PRIMARY);
 
-    // Table Header Text (White)
     doc.fillColor('#FFFFFF').fontSize(9).font(FONTS.BOLD);
     generateTableRow(doc, invoiceTableTop + 7, "ITEM DESCRIPTION", "QTY", "PRICE", "TOTAL");
     
-    // Reset Font for Items
     doc.fillColor(COLORS.TEXT).fontSize(9).font(FONTS.REGULAR);
 
     let subtotal = 0;
     let position = 0;
 
-    // --- FIX: Check for Shipping in the first item (Shopify repeats shipping in every row) ---
+    // --- SHIPPING FIX ---
+    // Shipping ko pehle item se nikal rahe hain (kyunki Shopify har row me shipping deta hai)
     let shippingCost = 0;
     if (orderItems.length > 0) {
-        // Check common Shopify CSV headers for shipping
-        shippingCost = parseFloat(orderItems[0]['Shipping'] || orderItems[0]['Shipping Charge'] || 0);
+        // Alag alag header names check kar rahe hain taaki galti na ho
+        const shippingVal = orderItems[0]['Shipping'] || orderItems[0]['Shipping Charge'] || orderItems[0]['shipping_lines_amount'] || 0;
+        shippingCost = parseFloat(shippingVal);
+        if (isNaN(shippingCost)) shippingCost = 0;
     }
 
     for (let i = 0; i < orderItems.length; i++) {
@@ -114,12 +115,16 @@ function generateInvoiceTable(doc, orderItems) {
         const itemName = item['Lineitem name'] || item['Name'] || item['Product'] || "Item";
         const quantity = parseInt(item['Lineitem quantity'] || item['Qty'] || item['Quantity'] || 1);
         const price = parseFloat(item['Lineitem price'] || item['Price'] || item['Unit Price'] || 0);
-        const total = quantity * price;
+        
+        // Safety check for NaN
+        const safePrice = isNaN(price) ? 0 : price;
+        const safeQty = isNaN(quantity) ? 1 : quantity;
+        
+        const total = safeQty * safePrice;
 
         subtotal += total;
         position = invoiceTableTop + 25 + ((i + 1) * 30);
 
-        // Zebra Striping
         if (i % 2 === 0) {
             doc.rect(50, position - 5, 500, 30).fill(COLORS.ACCENT);
             doc.fillColor(COLORS.TEXT);
@@ -129,8 +134,8 @@ function generateInvoiceTable(doc, orderItems) {
             doc,
             position + 5,
             itemName.substring(0, 50),
-            quantity,
-            price.toFixed(2),
+            safeQty,
+            safePrice.toFixed(2),
             total.toFixed(2)
         );
         
@@ -148,16 +153,15 @@ function generateInvoiceTable(doc, orderItems) {
     const gstAmount = subtotal * 0.18;
     generateTableRow(doc, summaryTop + 20, "", "", "GST (18%):", gstAmount.toFixed(2));
     
-    // 3. --- FIX: Add Shipping Row Logic ---
-    let grandTotalY = summaryTop + 45; // Default start position for Grand Total
+    // 3. Shipping Row Logic
+    let grandTotalY = summaryTop + 45; 
     
     if (shippingCost > 0) {
-        // Agar shipping hai, to use GST ke niche dikhao
         generateTableRow(doc, summaryTop + 40, "", "", "Shipping:", shippingCost.toFixed(2));
-        grandTotalY = summaryTop + 65; // Grand Total ko thoda niche khiskao
+        grandTotalY = summaryTop + 65; 
     }
 
-    // 4. --- FIX: Grand Total Calculation (Subtotal + GST + Shipping) ---
+    // 4. Grand Total Calculation
     const grandTotal = subtotal + gstAmount + shippingCost;
     
     // Grand Total Box
@@ -172,16 +176,12 @@ function generateInvoiceTable(doc, orderItems) {
         .text(grandTotal.toFixed(2), 450, grandTotalY + 12, { width: 90, align: 'right' });
 
 
-    // --- FOOTER & SIGNATURE ---
-    // Push footer further down dynamically so it doesn't overlap
+    // --- FOOTER ---
     const footerTop = grandTotalY + 80; 
 
     doc.fillColor(COLORS.TEXT).fontSize(9).font(FONTS.REGULAR);
-    
-    // Terms / Note
     doc.text("Thank you for your business.", 50, footerTop);
     
-    // Authorized Signatory Area
     doc
         .text("Authorized Signatory", 350, footerTop - 40, { align: 'right', width: 190 })
         .strokeColor(COLORS.SECONDARY)
@@ -193,4 +193,75 @@ function generateInvoiceTable(doc, orderItems) {
     doc
         .fontSize(8)
         .fillColor(COLORS.SECONDARY)
-        .text("This is a computer generated invoice.", 50, footerTop
+        .text("This is a computer generated invoice.", 50, footerTop + 20, { align: 'center', width: 500 });
+}
+
+function generateTableRow(doc, y, item, qty, price, total) {
+    doc
+        .text(item, 60, y, { width: 230, align: 'left' })
+        .text(qty, 300, y, { width: 50, align: 'center' })
+        .text(price, 360, y, { width: 80, align: 'right' })
+        .text(total, 450, y, { width: 90, align: 'right' });
+}
+
+function generateHr(doc, y) {
+    doc
+        .strokeColor(COLORS.BORDER)
+        .lineWidth(0.5)
+        .moveTo(50, y)
+        .lineTo(550, y)
+        .stroke();
+}
+
+// --- MAIN EXPORT ---
+
+exports.generateInvoicesArchive = (orders, sellerName, gstin) => {
+    return new Promise((resolve, reject) => {
+        try {
+            const tempDir = process.env.NODE_ENV === 'production' ? '/tmp' : __dirname;
+            if (!fs.existsSync(tempDir) && tempDir !== '/tmp') {
+                fs.mkdirSync(tempDir);
+            }
+
+            const zipFileName = `invoices-${Date.now()}.zip`;
+            const zipPath = path.join(tempDir, zipFileName);
+            
+            const output = fs.createWriteStream(zipPath);
+            const archive = archiver('zip', { zlib: { level: 9 } });
+
+            output.on('close', function() {
+                resolve(zipPath);
+            });
+
+            archive.on('error', function(err) {
+                reject(err);
+            });
+
+            archive.pipe(output);
+
+            for (const [orderId, items] of Object.entries(orders)) {
+                const doc = new PDFDocument({ margin: 50, size: 'A4' }); 
+                
+                let buffers = [];
+                doc.on('data', buffers.push.bind(buffers));
+                doc.on('end', () => {
+                    let pdfData = Buffer.concat(buffers);
+                    archive.append(pdfData, { name: `Invoice-${orderId}.pdf` });
+                });
+
+                generateHeader(doc, orderId);
+                generateCustomerInformation(doc, sellerName, gstin);
+                generateInvoiceTable(doc, items);
+
+                doc.end();
+            }
+
+            setTimeout(() => {
+                archive.finalize();
+            }, 1000); 
+
+        } catch (error) {
+            reject(error);
+        }
+    });
+};
